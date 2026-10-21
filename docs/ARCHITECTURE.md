@@ -239,7 +239,7 @@ Promoting a session to the high-performance state is contingent upon cryptograph
 The atomic promotion cycle progresses through three sequential phases:
 
 1. **Existence Probe & Worker Binding (`AUTH_CK`):**
-   Upon receiving an authentication request via local IPC from a worker process, the Auth Verifier (AV) Daemon holding the `(Client_IP, Client_Port)` tuple queries the kernel via `getpeereid()` on the Unix Domain Socket Stream (UDSS) descriptor. This extracts the kernel-verified `Worker_PID`, completely bypassing self-reported credentials. The AV then transmits an `AUTH_CK` UDP packet containing `<Client_IP, Client_Port, Worker_PID>` over the dedicated control LAN to **BoxA:LAN** to query and bind the L4 connection state.
+   Upon receiving an authentication request via local IPC from a worker process, the Auth Verifier (AV) Daemon holding the `(Client_IP, Client_Port)` tuple queries the kernel via `getsockopt(..., SOL_SOCKET, SO_PEERCRED, ...)` on the Unix Domain Socket Stream (UDSS) descriptor. This extracts the kernel-verified `Worker_PID`, completely bypassing self-reported credentials. The AV then transmits an `AUTH_CK` UDP packet containing `<Client_IP, Client_Port, Worker_PID>` over the dedicated control LAN to **BoxA:LAN** to query and bind the L4 connection state.
 2. **Hardware Confirmation and Pre-Auth Validation (`AUTH_UN` via `XDP_TX`):** 
    * XDP intercepts `AUTH_CK` on the LAN side and verifies the tuple's presence in **`map_session_v4 / v6`** with status `SESSION_GREETING` and `until_greet_when_ns < bpf_ktime_get_ns()`.
    * If present, XDP records the `Worker_PID` into the eBPF session record and instantly responds to the Auth Verifier via `XDP_TX` with an `AUTH_UN` UDP packet.
@@ -266,7 +266,7 @@ To uphold strict process isolation and guarantee zero memory leak in User-Space,
    * **AV Private Memory Ownership:** The `LinearProbe` structure resides exclusively within the private virtual address space of the Auth Verifier (AV) daemon. There is no shared memory (`mmap`), entirely eliminating multi-process synchronization overhead and avoiding the operational constraints associated with `minherit(2)`.
    * **Worker Isolation:** Worker processes run in complete isolation with zero visibility into or access to the state tables.
    * **Lifecycle Notification via UDSS:** The Master process monitors worker lifecycles via `SIGCHLD` and `waitpid()`. Upon detecting a terminated worker, the Master transmits the corresponding process identifier to the AV over a secure **Unix Domain Socket Stream (UDSS)**.
-   * **Kernel-Enforced Trust (`getpeereid()`):** The AV verifies every incoming teardown command at the kernel level using `getpeereid()`, ensuring that the peer PID strictly matches the authorized Master process before executing any state modification.
+   * **Kernel-Enforced Trust (`getsockopt(..., SOL_SOCKET, SO_PEERCRED, ...)`):** The AV verifies every incoming teardown command at the kernel level using `getsockopt(..., SOL_SOCKET, SO_PEERCRED, ...)`, ensuring that the peer PID strictly matches the authorized Master process before executing any state modification.
 
 2. **Ultra-Compact Slot Layout (64-bit):** Each slot in the Linear Probe table occupies exactly 8 bytes (64 bits): `<Worker_PID: i32, OID: u32>`.
 
@@ -280,7 +280,7 @@ To uphold strict process isolation and guarantee zero memory leak in User-Space,
    * **The OpenBSD kernel delivers a `SIGCHLD` signal to the Master process.**
    * **The Master invokes `waitpid()` to retrieve the `dead_pid`.**
    * **The Master forwards the `dead_pid` to the AV over the secure UDSS channel.**
-   * **The AV authenticates the Master via `getpeereid()`, retrieves the associated client connection tuple (`Client_IP, Client_Port`) linked to the `dead_pid` from its private `LinearProbe`, and atomically purges the slot.**
+   * **The AV authenticates the Master via `getsockopt(..., SOL_SOCKET, SO_PEERCRED, ...)`, retrieves the associated client connection tuple (`Client_IP, Client_Port`) linked to the `dead_pid` from its private `LinearProbe`, and atomically purges the slot.**
    * **Proactive State Invalidation:** The AV immediately transmits a teardown notification to Box A to invalidate the unpromoted `SESSION_GREETING` entry instantly. 
    * **Graceful Fallback:** If the teardown notification is dropped, Box A's entry decays naturally upon expiration of `until_greet_when_ns` (while transport-level failures are independently intercepted via the TCP RST Tarpit mechanism defined in Section 3).
 
@@ -484,7 +484,7 @@ This appendix documents the chronological evolution and trade-offs considered du
 3. **Phase 2: The Final Single Owner + UDSS Model (Production Architecture):** To achieve absolute simplicity, eliminate multi-process synchronization overhead, and enforce strict privilege separation, the architecture matured into its final form:
    * **Single Owner Principle:** The `LinearProbe` resides entirely and exclusively within the private virtual memory space of the Auth Verifier (AV) daemon. There is zero shared memory.
    * **Unix Domain Socket Stream (UDSS) for IPC:** State teardown notifications and lifecycle events are communicated from the Master to the AV via a secure local `SOCK_STREAM` Unix Domain Socket.
-   * **Kernel-Enforced Trust (`getpeereid()`):** Rather than relying on self-reported identifiers, the AV leverages OpenBSD's `getpeereid()` to query the kernel upon every incoming UDSS connection, validating that the peer PID strictly matches the authorized Master process.
+   * **Kernel-Enforced Trust (`getsockopt(..., SOL_SOCKET, SO_PEERCRED, ...)`):** Rather than relying on self-reported identifiers, the AV leverages OpenBSD's `getsockopt(..., SOL_SOCKET, SO_PEERCRED, ...)` to query the kernel upon every incoming UDSS connection, validating that the peer PID strictly matches the authorized Master process.
 
 **Conclusion:** This transition successfully decoupled the processes, eliminated shared-memory concurrency bugs, avoided the operational traps of `minherit`, and leveraged OpenBSD's native kernel primitives to establish a robust, highly secure authentication pipeline.
 
