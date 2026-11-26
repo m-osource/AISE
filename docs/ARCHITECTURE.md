@@ -465,7 +465,7 @@ This appendix documents the chronological evolution and trade-offs considered du
 * **Targeted DoS and Hijacking Resistance:** Exempting successfully authenticated flows from aggressive rate-limiting checks—combined with strict TCP window validation (RFC 793)—guarantees maximum throughput for legitimate clients while ensuring complete immunity to de-authentication attempts via spoofed garbage packets.
 * **Peripheral Routing and Whitelist Integrity Guarantee:**
   * **PF Offload & Flooding Prevention:** Scuttling non-whitelisted or unexpected traffic at Cycle 0 on Box A prevents packet floods from reaching OpenBSD's Packet Filter (PF) state table and network stack, preserving CPU and memory resources on Box B.
-  * **Cross-Port Isolation:** Even if a packet matches a valid active source tuple, an altered ip or port destination prevent the fast-path check, making remote bypass of the Whitelist mathematically impossible.
+  * **Cross-Port Isolation:** Even if a packet matches a valid active source tuple, an altered ip or port destination prevents the fast-path check, making remote bypass of the Whitelist mathematically impossible.
 
 ---
 
